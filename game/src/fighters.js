@@ -1,59 +1,65 @@
-// Character definitions for Ember Clash: two original fighters with
-// distinct silhouettes, colours, reach and speed. No borrowed names.
+// Ember Clash — the two fighters.
+//
+// Both are original characters drawn as vector figures on the canvas.
+// Kestrel is the quick one: tall and lean, a falcon crest and a wing cape,
+// fast feet and a long jab. Boulder is the heavy one: a wide stone golem
+// with a glowing core gem, slow to move but every hit lands like a rock.
+// Nothing here borrows a name, look or move from any existing game.
 
-export const CHARACTERS = {
+export const FIGHTERS = {
   kestrel: {
     id: 'kestrel',
     name: 'KESTREL',
-    title: 'The Ember Falcon',
-    color: '#ff5a3c',
-    dark: '#a32c17',
-    accent: '#ffd23c',
-    // body proportions (canvas units, fighter height ~150)
-    height: 148,
-    width: 56,
-    speed: 4.6,
-    jump: 13.5,
+    epithet: 'The Ember Falcon',
+    body: '#ff5a3c',
+    shade: '#a32c17',
+    glow: '#ffd23c',
+    height: 150,
+    width: 58,
+    walkSpeed: 4.6,
+    jumpSpeed: 13.5,
     hp: 100,
-    // silhouette: tall, lean, crest + wing cape
-    build: 'falcon',
+    shape: 'falcon',
     taunt: 'Wings up, fists hotter.',
   },
   boulder: {
     id: 'boulder',
     name: 'BOULDER',
-    title: 'The Stone Sentinel',
-    color: '#2ec4a6',
-    dark: '#14685a',
-    accent: '#ffe9a8',
-    height: 168,
-    width: 78,
-    speed: 3.1,
-    jump: 11.0,
+    epithet: 'The Stone Sentinel',
+    body: '#2ec4a6',
+    shade: '#14685a',
+    glow: '#ffe9a8',
+    height: 170,
+    width: 80,
+    walkSpeed: 3.1,
+    jumpSpeed: 11.0,
     hp: 120,
-    build: 'golem',
+    shape: 'golem',
     taunt: 'Mountains do not flinch.',
   },
 };
 
-export function makeFighter(def, x, facing) {
+// A live fighter in a match: position, health, meter and state.
+export function spawnFighter(def, x, facing) {
   return {
     def,
     x,
-    y: 0, // feet offset above ground; 0 = standing on ground
+    height: 0, // feet above the ground; 0 means standing on it
     vy: 0,
-    facing, // 1 = faces right, -1 = faces left
+    facing, // 1 faces right, -1 faces left
     hp: def.hp,
     maxHp: def.hp,
-    meter: 0, // 0..100, builds on hits; 50 spent on ember blast
+    meter: 0, // 0..100; 50 buys one Ember Blast
     state: 'idle', // idle | walk | jump | crouch | attack | block | hit | ko | win
-    stateT: 0, // frames in current state
-    move: null, // active move object while attacking
-    moveT: 0,
-    hasHit: false, // current attack already connected
-    wins: 0,
-    flash: 0, // white flash frames after being hit
-    blockHeld: false,
-    walkCycle: 0,
+    stateTime: 0,
+    move: null,
+    moveTime: 0,
+    landedHit: false,
+    roundsWon: 0,
+    flash: 0, // white-hit-flash frames left
+    holdingBlock: false,
+    stride: 0, // walk-cycle phase for the legs
+    combo: 0, // hits landed in the current combo (shown on screen)
+    comboTime: 0,
   };
 }

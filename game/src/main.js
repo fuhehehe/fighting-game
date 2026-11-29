@@ -1,34 +1,37 @@
-// Ember Clash — entry point. Boots the canvas, runs the 60fps loop, owns
-// the title / fight / rematch screens, and the deterministic screenshot
-// states used by shots.json (?shot=title|fight|blast|ko).
+// Ember Clash — entry point.
+//
+// Boots the canvas, runs the 60fps loop, and owns the screens: title,
+// fight, round banners and rematch. It also stages the four deterministic
+// screenshot states (?shot=title|fight|blast|ko) — real renders of this
+// same code, with the demo AI playing both fighters.
 
-import { CHARACTERS, makeFighter } from './fighters.js';
+import { FIGHTERS, spawnFighter } from './fighters.js';
 import { newMatch, stepMatch, ARENA } from './engine.js';
 import { drawStage, drawFighter, drawHUD, drawEffects, drawBanner, drawTitleText } from './render.js';
-import { installInput, readPlayerInput, wasPressed, P1_KEYS, P2_KEYS } from './input.js';
+import { installInput, readControls, keyPressed, P1_KEYS, P2_KEYS } from './input.js';
 import { ensureAudio, sfx, toggleMute } from './audio.js';
 import { makeDemoBrains, demoInput } from './demo.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const params = new URLSearchParams(location.search);
-const shotMode = params.get('shot'); // null in normal play
+const shotMode = params.get('shot'); // null during normal play
 
 installInput();
 
-const p1 = makeFighter(CHARACTERS.kestrel, 380, 1);
-const p2 = makeFighter(CHARACTERS.boulder, 900, -1);
+const p1 = spawnFighter(FIGHTERS.kestrel, 380, 1);
+const p2 = spawnFighter(FIGHTERS.boulder, 900, -1);
 const match = newMatch(p1, p2);
 const brains = makeDemoBrains();
 
 let screen = 'title'; // title | fight
 let frame = 0;
-let demo = false; // demo AI drives both fighters (title backdrop + shot modes)
+let demo = false; // demo AI drives both fighters (title backdrop + shots)
 let shotReady = false;
-let blastFired = false; // blast shot: fire exactly once, on our schedule
+let blastLaunched = false;
 
-// --- screenshot states: deterministic setups, real renders of this code ---
-function applyShotMode() {
+// --- Screenshot states: fixed setups, rendered live by this code. ---
+function stageShot() {
   if (!shotMode) return;
   demo = true;
   screen = 'fight';
@@ -36,23 +39,23 @@ function applyShotMode() {
     screen = 'title';
   } else if (shotMode === 'fight') {
     match.phase = 'fight';
-    match.phaseT = 0;
+    match.phaseTime = 0;
     match.p1.hp = 78; match.p2.hp = 64;
     match.p1.meter = 42; match.p2.meter = 66;
     match.timer = 47;
   } else if (shotMode === 'blast') {
     match.phase = 'fight';
-    match.phaseT = 0;
+    match.phaseTime = 0;
     match.p1.hp = 55; match.p2.hp = 40;
     match.p1.meter = 100; match.p2.meter = 30;
     match.p1.x = 480; match.p2.x = 780;
     match.timer = 32;
   } else if (shotMode === 'ko') {
     match.phase = 'roundEnd';
-    match.phaseT = 60;
+    match.phaseTime = 60;
     match.p1.hp = 46; match.p2.hp = 0;
     match.timer = 12;
-    match.p1.wins = 1; match.p2.wins = 0;
+    match.p1.roundsWon = 1; match.p2.roundsWon = 0;
     match.winner = match.p1;
     match.message = 'KESTREL TAKES ROUND 1!';
     p1.state = 'win'; p2.state = 'ko';
@@ -60,15 +63,15 @@ function applyShotMode() {
   }
 }
 
-applyShotMode();
+stageShot();
 
 function startFight() {
   ensureAudio();
   sfx.select();
-  p1.wins = 0; p2.wins = 0;
+  p1.roundsWon = 0; p2.roundsWon = 0;
   match.round = 1;
   match.phase = 'intro';
-  match.phaseT = 0;
+  match.phaseTime = 0;
   match.winner = null;
   screen = 'fight';
   demo = false;
@@ -77,50 +80,58 @@ function startFight() {
 function step() {
   frame++;
   if (screen === 'title') {
-    // attract mode: the two fighters spar behind the title
+    // Attract mode: the two fighters spar behind the title text.
     if (match.phase === 'intro' || match.phase === 'fight') {
       const in1 = demoInput(brains.p1, p1, p2, frame);
       const in2 = demoInput(brains.p2, p2, p1, frame);
-      stepMatch(match, in1, in2, 1);
-      if (match.phase === 'roundEnd' || match.phase === 'matchEnd' || match.p1.hp <= 0 || match.p2.hp <= 0) {
-        match.phase = 'intro'; match.phaseT = 0;
+      stepMatch(match, in1, in2);
+      if (match.phase === 'roundEnd' || match.phase === 'matchEnd' ||
+          match.p1.hp <= 0 || match.p2.hp <= 0) {
+        match.phase = 'intro'; match.phaseTime = 0;
         match.p1.hp = match.p1.maxHp; match.p2.hp = match.p2.maxHp;
-        match.p1.x = 380; match.p2.x = 900; match.p1.wins = 0; match.p2.wins = 0;
+        match.p1.x = 380; match.p2.x = 900;
+        match.p1.roundsWon = 0; match.p2.roundsWon = 0;
       }
     }
-    if (wasPressed('Enter') || wasPressed('NumpadEnter')) startFight();
+    if (keyPressed('Enter') || keyPressed('NumpadEnter')) startFight();
     if (shotMode === 'title' && frame > 30) shotReady = true;
     return;
   }
 
-  // fight screen
-  if (wasPressed('KeyR') && match.phase === 'matchEnd') { startFight(); return; }
-  if (wasPressed('Enter') && match.phase === 'matchEnd') { startFight(); return; }
-  if (wasPressed('KeyM')) toggleMute();
-  if (wasPressed('Escape')) { screen = 'title'; match.phase = 'intro'; match.phaseT = 0; demo = true; return; }
+  // Fight screen.
+  if (keyPressed('KeyR') && match.phase === 'matchEnd') { startFight(); return; }
+  if (keyPressed('Enter') && match.phase === 'matchEnd') { startFight(); return; }
+  if (keyPressed('KeyM')) toggleMute();
+  if (keyPressed('Escape')) {
+    screen = 'title';
+    match.phase = 'intro'; match.phaseTime = 0;
+    demo = true;
+    return;
+  }
 
   let in1, in2;
   if (demo || shotMode) {
     in1 = demoInput(brains.p1, p1, p2, frame);
     in2 = demoInput(brains.p2, p2, p1, frame);
-    // in blast shot, fire the ember blast exactly once, as soon as P1 can,
-    // and keep the demo AI from spending the meter first
+    // Blast shot: fire P1's Ember Blast exactly once, as soon as it can,
+    // and keep the demo AI from spending the meter first.
     if (shotMode === 'blast') {
       in1.blast = false;
       in2.blast = false;
-      if (!blastFired && p1.meter >= 50 && (p1.state === 'idle' || p1.state === 'walk' || p1.state === 'crouch')) {
+      if (!blastLaunched && p1.meter >= 50 &&
+          (p1.state === 'idle' || p1.state === 'walk' || p1.state === 'crouch')) {
         in1.blast = true;
-        blastFired = true;
+        blastLaunched = true;
       }
     }
   } else {
-    in1 = readPlayerInput(P1_KEYS, p1.facing);
-    in2 = readPlayerInput(P2_KEYS, p2.facing);
+    in1 = readControls(P1_KEYS, p1.facing);
+    in2 = readControls(P2_KEYS, p2.facing);
   }
-  stepMatch(match, in1, in2, 1);
+  stepMatch(match, in1, in2);
 
   if (shotMode === 'fight' && frame > 260) shotReady = true;
-  if (shotMode === 'blast' && frame > 30) shotReady = true;
+  if (shotMode === 'blast' && frame > 24) shotReady = true; // fireball still in flight
   if (shotMode === 'ko' && frame > 20) shotReady = true;
 }
 

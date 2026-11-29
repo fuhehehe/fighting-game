@@ -1,63 +1,95 @@
-// Demo AI: plays both fighters when the game runs in attract/demo mode
-// (used by the screenshot states and the title-screen backdrop). It walks
-// into range, picks attacks by distance, blocks sometimes, and jumps
-// occasionally — enough to stage a real fight without a human.
+// Ember Clash — demo AI.
+//
+// Drives both fighters in attract mode: behind the title screen and in the
+// screenshot states, so the game stages a real fight with nobody touching
+// the keyboard. It walks into range, picks an attack that fits the distance,
+// blocks when the opponent winds up, and throws the occasional jump or
+// Ember Blast. A tiny seeded PRNG keeps a demo bout reproducible.
 
 import { MOVES } from './moves.js';
 
 function makeBrain(seed) {
-  return { seed, nextThink: 0, plan: 'idle', planT: 0, rng: seed };
+  return { seed, thinkAt: 0, tactic: 'advance', tacticTime: 0 };
 }
 
-function rand(brain) {
-  // tiny deterministic PRNG so demo fights are reproducible
+function nextRandom(brain) {
   brain.seed = (brain.seed * 1103515245 + 12345) & 0x7fffffff;
   return brain.seed / 0x7fffffff;
 }
 
 export function makeDemoBrains() {
-  return { p1: makeBrain(12345), p2: makeBrain(98765) };
+  return { p1: makeBrain(424242), p2: makeBrain(777001) };
+}
+
+function blankInput() {
+  return {
+    forward: false, back: false, jump: false, crouch: false,
+    block: false, jab: false, kick: false, blast: false,
+  };
 }
 
 export function demoInput(brain, me, foe, frame) {
-  const input = { forward: false, back: false, jump: false, crouch: false, block: false, jab: false, kick: false, blast: false };
-  if (me.state === 'attack' || me.state === 'hit' || me.state === 'ko') return input;
-  if (frame < brain.nextThink) {
-    // keep following the current plan
-    if (brain.plan === 'advance') input.forward = true;
-    if (brain.plan === 'retreat') input.back = true;
-    if (brain.plan === 'block') input.block = true;
+  const input = blankInput();
+  if (me.state === 'attack' || me.state === 'hit' || me.state === 'ko' || me.state === 'win') {
     return input;
   }
-  brain.nextThink = frame + 12 + Math.floor(rand(brain) * 20);
+  // Stick with the current tactic until it is time to think again.
+  if (frame < brain.thinkAt) {
+    if (brain.tactic === 'advance') input.forward = true;
+    if (brain.tactic === 'retreat') input.back = true;
+    if (brain.tactic === 'block') input.block = true;
+    return input;
+  }
+  brain.thinkAt = frame + 14 + Math.floor(nextRandom(brain) * 22);
   const gap = Math.abs(foe.x - me.x) - (me.def.width / 2 + foe.def.width / 2);
-  const foeAttacking = foe.state === 'attack';
-  const r = rand(brain);
-  if (foeAttacking && r < 0.45) { brain.plan = 'block'; input.block = true; return input; }
-  if (me.meter >= MOVES.blast.cost && gap > 120 && gap < 320 && r < 0.35) {
-    input.blast = true; brain.plan = 'idle'; return input;
-  }
-  if (gap <= MOVES.jab.range + 10) {
-    if (r < 0.15) { input.crouch = true; input.kick = true; }
-    else if (r < 0.55) input.jab = true;
-    else input.kick = true;
-    brain.plan = 'idle';
-    return input;
-  }
-  if (gap <= MOVES.kick.range + 10) {
-    if (r < 0.6) input.kick = true; else input.jab = true;
-    brain.plan = 'idle';
-    return input;
-  }
-  if (gap <= MOVES.upper.range + 40 && r < 0.25) { input.kick = true; brain.plan = 'idle'; return input; }
-  if (r < 0.12) { input.jump = true; input.forward = true; brain.plan = 'advance'; return input; }
-  if (r < 0.2) { brain.plan = 'retreat'; input.back = true; return input; }
-  brain.plan = 'advance';
-  input.forward = true;
-  return input;
-}
+  const roll = nextRandom(brain);
 
-// Map the demo's chosen move onto the engine's input shape.
-export function demoAttackChoice(input) {
+  // Opponent winding up? Hold your guard.
+  if (foe.state === 'attack' && roll < 0.5) {
+    brain.tactic = 'block';
+    input.block = true;
+    return input;
+  }
+  // Full meter and some distance: throw a fireball.
+  if (me.meter >= MOVES.blast.meterCost && gap > 130 && gap < 340 && roll < 0.4) {
+    input.blast = true;
+    brain.tactic = 'idle';
+    return input;
+  }
+  // In jab range: mix jab, kick and the crouching launcher.
+  if (gap <= MOVES.jab.reach + 12) {
+    if (roll < 0.16) { input.crouch = true; input.kick = true; }
+    else if (roll < 0.55) input.jab = true;
+    else input.kick = true;
+    brain.tactic = 'idle';
+    return input;
+  }
+  // In kick range: mostly the long kick.
+  if (gap <= MOVES.kick.reach + 12) {
+    if (roll < 0.6) input.kick = true;
+    else input.jab = true;
+    brain.tactic = 'idle';
+    return input;
+  }
+  // Just outside kick range: sometimes gamble on the launcher.
+  if (gap <= MOVES.upper.reach + 44 && roll < 0.28) {
+    input.kick = true;
+    brain.tactic = 'idle';
+    return input;
+  }
+  // Otherwise close the distance, with the odd jump-in or step back.
+  if (roll < 0.12) {
+    input.jump = true;
+    input.forward = true;
+    brain.tactic = 'advance';
+    return input;
+  }
+  if (roll < 0.22) {
+    brain.tactic = 'retreat';
+    input.back = true;
+    return input;
+  }
+  brain.tactic = 'advance';
+  input.forward = true;
   return input;
 }

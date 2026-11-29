@@ -20,9 +20,10 @@ static server — or run `node serve.ts` and play at http://localhost:8080.
 | P1 | A / D | W | S | F | G | H |
 | P2 | ← / → | ↑ | ↓ | , | . | / |
 
-Crouch + Kick is the Rising Upper launcher. First to 2 rounds wins; 60-second
-rounds, best of 3. Hits freeze the action (hitstop), blocks chip, meter builds
-on hits and spends on the Ember Blast projectile.
+Crouch + Kick is the Sky Upper launcher. First to 2 rounds wins; 60-second
+rounds, best of 3. Hits freeze the action (hitstop), blocks take chip damage,
+meter builds on hits and spends on the Ember Blast fireball, and combos are
+counted on screen.
 
 Enter starts, R rematches, M mutes, Esc returns to the title screen.
 

@@ -1,5 +1,9 @@
-// Keyboard input for two players on one keyboard, plus a small input
-// buffer so a press slightly before recovery still comes out.
+// Ember Clash — keyboard input for two players sharing one keyboard.
+//
+// P1 plays on the left hand (A/D/W/S + F/G/H), P2 on the arrows plus
+// comma / period / slash. Presses are queued with a timestamp so a button
+// hit a few frames before recovery still comes out — the game should feel
+// responsive, never like it ate your input.
 
 export const P1_KEYS = {
   left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS',
@@ -10,47 +14,59 @@ export const P2_KEYS = {
   jab: 'Comma', kick: 'Period', blast: 'Slash',
 };
 
-const held = new Set();
-const pressedQueue = []; // {code, time}
+const down = new Set();
+const pressLog = []; // { code, at } in arrival order
 
 export function installInput() {
-  window.addEventListener('keydown', (e) => {
-    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
-    if (!e.repeat) {
-      held.add(e.code);
-      pressedQueue.push({ code: e.code, t: performance.now() });
+  window.addEventListener('keydown', (event) => {
+    if (event.code === 'ArrowLeft' || event.code === 'ArrowRight' ||
+        event.code === 'ArrowUp' || event.code === 'ArrowDown' ||
+        event.code === 'Space') {
+      event.preventDefault();
     }
+    if (event.repeat) return;
+    down.add(event.code);
+    pressLog.push({ code: event.code, at: performance.now() });
   });
-  window.addEventListener('keyup', (e) => held.delete(e.code));
-  window.addEventListener('blur', () => held.clear());
+  window.addEventListener('keyup', (event) => down.delete(event.code));
+  window.addEventListener('blur', () => down.clear());
 }
 
-export function isHeld(code) { return held.has(code); }
+export function keyDown(code) {
+  return down.has(code);
+}
 
-// Was the key pressed within the last `windowMs` ms? Consumes it.
-export function wasPressed(code, windowMs = 140) {
+// True once if the key was pressed within the last `windowMs` milliseconds.
+// Consumes the press so it cannot fire twice.
+export function keyPressed(code, windowMs = 150) {
   const now = performance.now();
-  for (let i = pressedQueue.length - 1; i >= 0; i--) {
-    if (now - pressedQueue[i].t > windowMs) { pressedQueue.splice(0, i + 1); break; }
-    if (pressedQueue[i].code === code) { pressedQueue.splice(i, 1); return true; }
+  for (let i = pressLog.length - 1; i >= 0; i--) {
+    const entry = pressLog[i];
+    if (now - entry.at > windowMs) {
+      pressLog.splice(0, i + 1);
+      break;
+    }
+    if (entry.code === code) {
+      pressLog.splice(i, 1);
+      return true;
+    }
   }
   return false;
 }
 
-export function drainPressed() { pressedQueue.length = 0; }
-
-// Read one player's intent from the keyboard for this frame.
-export function readPlayerInput(map, facing) {
-  const fwd = facing === 1 ? map.right : map.left;
-  const back = facing === 1 ? map.left : map.right;
+// One frame of intent for a player. `facing` flips left/right when the
+// fighters swap sides, so "forward" always means "toward the opponent".
+export function readControls(map, facing) {
+  const toward = facing === 1 ? map.right : map.left;
+  const away = facing === 1 ? map.left : map.right;
   return {
-    forward: isHeld(fwd),
-    back: isHeld(back),
-    jump: wasPressed(map.up),
-    crouch: isHeld(map.down),
-    block: isHeld(map.down) || isHeld(back),
-    jab: wasPressed(map.jab),
-    kick: wasPressed(map.kick),
-    blast: wasPressed(map.blast),
+    forward: keyDown(toward),
+    back: keyDown(away),
+    jump: keyPressed(map.up),
+    crouch: keyDown(map.down),
+    block: keyDown(map.down) || keyDown(away),
+    jab: keyPressed(map.jab),
+    kick: keyPressed(map.kick),
+    blast: keyPressed(map.blast),
   };
 }

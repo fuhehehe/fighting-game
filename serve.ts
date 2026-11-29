@@ -1,14 +1,19 @@
-// Tiny static server for local play-testing: `node serve.ts` serves game/
-// at http://localhost:8080. Standard library only, no network beyond loopback.
+// Ember Clash — tiny static server for local play-testing.
+//
+//   node serve.ts            serves game/ at http://localhost:8080
+//   node serve.ts --port 9000
+//
+// Standard library only; it serves files from game/ on loopback and
+// nothing else.
 
 import { createReadStream, statSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { extname, join, normalize, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(fileURLToPath(new URL('./game', import.meta.url)));
-const portArg = process.argv.indexOf('--port');
-const port = portArg === -1 ? 8080 : Number(process.argv[portArg + 1]) || 8080;
+const gameRoot = resolve(fileURLToPath(new URL('./game', import.meta.url)));
+const portFlag = process.argv.indexOf('--port');
+const port = portFlag === -1 ? 8080 : Number(process.argv[portFlag + 1]) || 8080;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -28,16 +33,16 @@ createServer((req, res) => {
     return;
   }
   if (pathname.endsWith('/')) pathname += 'index.html';
-  const file = resolve(join(root, normalize(pathname)));
-  if (file !== root && !file.startsWith(root + sep)) {
+  const file = resolve(join(gameRoot, normalize(pathname)));
+  if (file !== gameRoot && !file.startsWith(gameRoot + sep)) {
     res.writeHead(403).end('forbidden');
     return;
   }
   let size;
   try {
-    const st = statSync(file);
-    if (!st.isFile()) throw new Error('not a file');
-    size = st.size;
+    const stats = statSync(file);
+    if (!stats.isFile()) throw new Error('not a file');
+    size = stats.size;
   } catch {
     res.writeHead(404).end('not found');
     return;

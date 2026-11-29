@@ -1,66 +1,88 @@
-// Screenshot helper for Ember Clash: drives headless Chrome over CDP,
-// waits for window.__shotReady, then captures a JPEG.
-// Usage: node shot.mjs <url> <out.jpg> [width] [height] [quality]
-import { spawn } from "node:child_process";
-import { writeFileSync } from "node:fs";
+// Ember Clash — screenshot helper.
+//
+// Drives the Playwright-bundled headless Chrome over its DevTools protocol,
+// loads a ?shot= URL, waits until the page sets window.__shotReady, then
+// saves a JPEG. No dependencies beyond Node's standard library.
+//
+//   node tools/shot.mjs <url> <out.jpg> [width] [height] [quality]
 
-const [url, out, wArg, hArg, qArg] = process.argv.slice(2);
-const width = Number(wArg || 1280);
-const height = Number(hArg || 720);
-const quality = Number(qArg || 85);
+import { spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 
-const CHROME = process.env.HOME + "/.cache/ms-playwright/chromium-1148/chrome-linux/chrome";
-const PORT = 19322 + Math.floor(Math.random() * 500);
+const [url, out, widthArg, heightArg, qualityArg] = process.argv.slice(2);
+const width = Number(widthArg || 1280);
+const height = Number(heightArg || 720);
+const quality = Number(qualityArg || 85);
+
+const CHROME = `${process.env.HOME}/.cache/ms-playwright/chromium-1148/chrome-linux/chrome`;
+const PORT = 19400 + Math.floor(Math.random() * 400);
 const chrome = spawn(CHROME, [
-  "--headless=new", "--no-sandbox", "--disable-gpu", "--hide-scrollbars",
-  `--remote-debugging-port=${PORT}`, `--user-data-dir=/tmp/chrome-shot-profile-${PORT}`,
-  "about:blank",
-], { stdio: "ignore" });
+  '--headless=new', '--no-sandbox', '--disable-gpu', '--hide-scrollbars',
+  `--remote-debugging-port=${PORT}`,
+  `--user-data-dir=/tmp/chrome-shot-${PORT}`,
+  'about:blank',
+], { stdio: 'ignore' });
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const getJson = async (path) => {
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function devtools(path) {
   for (let i = 0; i < 50; i++) {
     try {
       const res = await fetch(`http://127.0.0.1:${PORT}${path}`);
       if (res.ok) return await res.json();
-    } catch { /* not up yet */ }
+    } catch { /* Chrome is not up yet */ }
     await sleep(200);
   }
-  throw new Error("chrome devtools did not come up");
-};
+  throw new Error('chrome devtools did not come up');
+}
 
-let ws;
+let socket;
 try {
-  const targets = await getJson("/json/list");
-  const page = targets.find((t) => t.type === "page");
-  ws = new WebSocket(page.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
-  let id = 0;
-  const pending = new Map();
-  ws.onmessage = (m) => {
-    const msg = JSON.parse(m.data);
-    if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
-  };
-  const send = (method, params = {}) => new Promise((resolve, reject) => {
-    const mid = ++id;
-    pending.set(mid, (msg) => msg.error ? reject(new Error(JSON.stringify(msg.error))) : resolve(msg.result));
-    ws.send(JSON.stringify({ id: mid, method, params }));
+  const targets = await devtools('/json/list');
+  const page = targets.find((t) => t.type === 'page');
+  socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = reject;
   });
-  await send("Page.enable");
-  await send("Runtime.enable");
-  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
-  await send("Page.navigate", { url });
+  let nextId = 0;
+  const waiting = new Map();
+  socket.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.id && waiting.has(msg.id)) {
+      waiting.get(msg.id)(msg);
+      waiting.delete(msg.id);
+    }
+  };
+  const call = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++nextId;
+    waiting.set(id, (msg) => {
+      if (msg.error) reject(new Error(JSON.stringify(msg.error)));
+      else resolve(msg.result);
+    });
+    socket.send(JSON.stringify({ id, method, params }));
+  });
+
+  await call('Page.enable');
+  await call('Runtime.enable');
+  await call('Emulation.setDeviceMetricsOverride', {
+    width, height, deviceScaleFactor: 1, mobile: false,
+  });
+  await call('Page.navigate', { url });
   let ready = false;
-  for (let i = 0; i < 120; i++) {
+  for (let i = 0; i < 150; i++) {
     await sleep(200);
-    const r = await send("Runtime.evaluate", { expression: "window.__shotReady === true", returnByValue: true });
+    const r = await call('Runtime.evaluate', {
+      expression: 'window.__shotReady === true',
+      returnByValue: true,
+    });
     if (r.result && r.result.value === true) { ready = true; break; }
   }
-  if (!ready) throw new Error("page never became ready: " + url);
-  const shot = await send("Page.captureScreenshot", { format: "jpeg", quality });
-  writeFileSync(out, Buffer.from(shot.data, "base64"));
+  if (!ready) throw new Error(`page never became ready: ${url}`);
+  const shot = await call('Page.captureScreenshot', { format: 'jpeg', quality });
+  writeFileSync(out, Buffer.from(shot.data, 'base64'));
   console.log(`wrote ${out}`);
 } finally {
-  try { ws?.close(); } catch {}
-  chrome.kill("SIGKILL");
+  try { socket?.close(); } catch { /* already closed */ }
+  chrome.kill('SIGKILL');
 }
