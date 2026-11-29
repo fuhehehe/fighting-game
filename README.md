@@ -1,3 +1,7 @@
+[![make.fun](https://make.fun/badge/best-two-player-fighting-game-20261129-1200.svg)](https://make.fun/c/best-two-player-fighting-game-20261129-1200)
+[![rank](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/fuhehehe/fighting-game/rank.svg)](https://make.fun/c/best-two-player-fighting-game-20261129-1200)
+[![reward](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/fuhehehe/fighting-game/reward.svg)](https://make.fun/c/best-two-player-fighting-game-20261129-1200)
+
 # Ember Clash — Two-Player Fighting Game
 
 A complete two-player fighting game for one keyboard, built as plain static
