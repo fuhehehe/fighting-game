@@ -1,0 +1,5 @@
+html, body { margin: 0; padding: 0; background: #0d0a14; height: 100%; }
+body { display: flex; align-items: center; justify-content: center; font-family: "Trebuchet MS", Verdana, sans-serif; }
+#stage { width: min(1280px, 100vw); }
+#game { display: block; width: 100%; height: auto; background: #141021; }
+#hint { color: #b9a8d9; font-size: 13px; text-align: center; padding: 8px 10px; line-height: 1.5; }
